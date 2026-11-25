@@ -403,3 +403,18 @@ test("--send-ok with an unknown id exits 3 and says to scan again; with a target
   assert.deepEqual(JSON.parse(json.stdout), { sent: false, reason: "no saved findings with that id; run the scan again" });
   assert.equal(runWith({}, "--send-ok", "d".repeat(64), "https://github.com/o/r").status, 3);
 });
+
+test("--help names --no-send and --send-ok", () => {
+  const out = run("--help");
+  for (const expected of ["--no-send", "--send-ok <id>"]) assert.ok(out.stdout.includes(expected), expected);
+});
+
+test("every run deletes saved payloads more than a day old, a plain scan included", { skip: process.platform === "win32" && "POSIX temporary folders" }, () => {
+  const tmp = makeTree({});
+  const dir = path.join(tmp, "scanskillsafety-send");
+  const { id } = saveForSending("{}", { dir });
+  const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+  fs.utimesSync(path.join(dir, `${id}.json`), old, old);
+  runWith({ TMPDIR: tmp }, makeTree({ "SKILL.md": "hi" }));
+  assert.deepEqual(fs.readdirSync(dir), []);
+});

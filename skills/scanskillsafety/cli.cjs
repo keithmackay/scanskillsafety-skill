@@ -8,8 +8,9 @@
 const { scanTarget, formatText, exitCodeFor } = require("./src/scanTarget");
 const { parseCliArgs, parseSendOkArgs, isSendOk, DEFAULT_MODEL } = require("./src/deep/args");
 const { runDeep } = require("./src/deep/runDeep");
-const { sendSaved } = require("./src/deep/send");
-const { formatDeep, formatServices, formatPlan } = require("./src/deep/formatDeep");
+const { sendSaved, pruneSaved } = require("./src/deep/send");
+const { finishDeepRun } = require("./src/deep/finishDeep");
+const { formatServices, formatPlan } = require("./src/deep/formatDeep");
 const readline = require("readline");
 const { printableStrings } = require("./src/printable");
 
@@ -43,6 +44,15 @@ Deep options (only with --deep):
   --claude-ok <id>   agree to Claude's reading of the plan with this id
   --budget <tokens>  stop Claude's reading at this many tokens
   --model <model>    the model Claude reads with (default: ${DEFAULT_MODEL})
+  --no-send          do not offer to send the findings to findsafeskills
+
+Sending findings (only for a repository findsafeskills lists, while it takes them):
+  After a --deep run with findings, it offers to send them to findsafeskills, which
+  reproduces each one and has a person review it before anything is shown. In a
+  terminal it shows exactly what would be sent and asks; otherwise it saves that
+  payload and prints a send id.
+  --send-ok <id>     send the findings saved under this id (ask the person first);
+                     scans nothing, takes no other option but --json
 
 Examples:
   scanskillsafety https://github.com/someone/some-skill
@@ -54,7 +64,7 @@ Exit codes:
   0  green: no known pattern found
   1  yellow: warnings only
   2  red: at least one critical finding
-  3  could not scan (bad arguments, bad target, nothing found, network error), not a clean result
+  3  could not scan (bad arguments, bad target, nothing found, network error), not a clean result; for --send-ok, nothing was sent
   4  --deep: the rating is not red, but Claude marked a file suspicious or malicious;
      a stopped reading that flagged a file still exits 4
      With --deep, 0, 1 or 2 while deep.claude.status is planned, skipped or stopped means
@@ -74,6 +84,7 @@ function ask(question) {
 }
 
 async function main(argv) {
+  pruneSaved();
   if (argv.includes("--help") || argv.includes("-h")) {
     process.stdout.write(HELP);
     return 0;
@@ -106,8 +117,7 @@ async function main(argv) {
     const interactive = !args.json && Boolean(process.stdin.isTTY && process.stdout.isTTY);
     const onPlan = (plan) => console.error(`Claude's reading (not checked by a person)\n${formatPlan(plan)}`);
     const result = await runDeep(args.target, args.deep, { onServices, interactive, onPlan, ask });
-    console.log(args.json ? JSON.stringify(printableStrings(result), null, 2) : formatDeep(result));
-    return exitCodeFor(result);
+    return finishDeepRun(result, { json: args.json, interactive, ask, print: (text) => console.log(text), write: (text) => console.error(text), fetchImpl: fetch });
   }
   const result = await scanTarget(args.target);
   console.log(args.json ? JSON.stringify(printableStrings(result), null, 2) : formatText(result));

@@ -15,8 +15,9 @@ const OPTIONS = {
   "claude-ok": { type: "string" },
   budget: { type: "string" },
   model: { type: "string" },
+  "no-send": { type: "boolean" },
 };
-const DEEP_ONLY = ["ref", "no-site", "no-osv", "no-claude", "claude-ok", "budget", "model"];
+const DEEP_ONLY = ["ref", "no-site", "no-osv", "no-claude", "claude-ok", "budget", "model", "no-send"];
 const DEFAULT_MODEL = "sonnet";
 
 function parseCliArgs(argv) {
@@ -52,6 +53,7 @@ function parseCliArgs(argv) {
       claudeOk: values["claude-ok"] ?? null,
       budget,
       model: values.model ?? DEFAULT_MODEL,
+      send: !values["no-send"],
     },
   };
 }

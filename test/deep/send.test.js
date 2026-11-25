@@ -231,6 +231,17 @@ test("saved payloads older than a day are deleted, and only they", posixOnly, ()
   assert.deepEqual(fs.readdirSync(dir), ["notes.txt"]);
 });
 
+test("a folder that cannot be listed never stops a run", { skip: (process.platform === "win32" || process.getuid?.() === 0) && "POSIX modes, which root ignores" }, () => {
+  const dir = folder();
+  saveForSending(BYTES, { dir });
+  fs.chmodSync(dir, 0o300);
+  try {
+    assert.doesNotThrow(() => pruneSaved({ dir }));
+  } finally {
+    fs.chmodSync(dir, 0o700);
+  }
+});
+
 test("a named pipe at the saved path is refused promptly, never waited on", posixOnly, () => {
   const dir = folder();
   fs.mkdirSync(dir, { mode: 0o700 });

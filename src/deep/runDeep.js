@@ -1,7 +1,7 @@
 // ABOUTME: Runs a deep scan's stages in order and builds its result: the plain scan's shape plus `deep`, holding the services it
 // ABOUTME: may contact (named before any request), the exact commit and how it relates to what findsafeskills scanned, every
 // ABOUTME: file's findings, what runs at install and start-up, what OSV knows about the packages it pulls in, and Claude's reading
-// ABOUTME: of every file once the person agrees to its plan.
+// ABOUTME: of every file once the person agrees to its plan, and the findings it can send back.
 "use strict";
 
 const { posix } = require("path");
@@ -18,13 +18,16 @@ const { readPackages, NO_PINS_REASON, UNREADABLE_SOURCE_REASON } = require("./lo
 const { checkPackages, osvUrl } = require("./osv");
 const { groupSources } = require("./packageSources");
 const { sourceDetail } = require("./sourceText");
-const { compareWithSite, siteUrl } = require("./siteCompare");
+const { compareWithSite, siteUrl, repositoryUrl } = require("./siteCompare");
+const { buildPayload, fitPayload } = require("./send");
 const { findClaude } = require("./runClaude");
 const { chooseForReading, planReading, readEveryFile, quoteLine } = require("./reading");
 const { printable, cut } = require("../printable");
 const { isDiscoverable } = require("../discover");
 const { OBJECT_ID, COMMIT_LIMITS, folderOf } = require("./util");
 const { formatClaudeUsage } = require("../../lib/deep/claudeUsage");
+const { SCANNER_VERSION } = require("../../lib/scannerVersion");
+const { version: TOOL_VERSION } = require("../../package.json");
 
 const isRepository = (target) => (target.kind === "github" || target.kind === "git-host") && !target.isFile;
 
@@ -265,6 +268,22 @@ async function packageCheck(files, leftOut, options, fetchImpl) {
   };
 }
 
+// The findings to offer to send: only after a run on a repository the site lists and says takes them, and only when there is at
+// least one (a clean result changes nothing on the site); cut to fit within what the site takes.
+function sendOffer(target, options, result, files, fit) {
+  const { site } = result.deep;
+  if (!options.send || site.status !== "listed" || site.deepResultsAccepted !== true) return undefined;
+  const claude = result.deep.claude;
+  const payload = buildPayload({
+    repository: repositoryUrl(target), subpath: target.subpath ?? "", commit: result.deep.commit, findings: result.findings,
+    claudeFindings: Array.isArray(claude.findings) ? claude.findings : [], textOf: new Map(files.map((f) => [f.path, f.text])),
+    toolVersion: TOOL_VERSION, scannerVersion: SCANNER_VERSION,
+  });
+  if (payload.findings.length === 0) return undefined;
+  const fitted = fit(payload);
+  return fitted ? { payload: fitted } : { id: null, reason: "not even one finding fits within the 256 KB findsafeskills takes", payload: null };
+}
+
 async function runDeep(input, options, deps = {}) {
   const target = parseTarget(input);
   const found = options.claude ? findClaude(deps.env ?? process.env) : null;
@@ -366,6 +385,8 @@ async function runDeep(input, options, deps = {}) {
     packages,
   });
   if (reading) result.deep.claude = await claudeStage(reading, files, options, claudePath, deps);
+  const send = sendOffer(target, options, result, files, deps.fitPayload ?? fitPayload);
+  if (send) result.deep.send = send;
   return result;
 }
 

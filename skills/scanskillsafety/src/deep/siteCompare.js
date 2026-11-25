@@ -8,7 +8,8 @@ const { OBJECT_ID, isObject, describeLimit } = require("./util");
 // Shapes observed 2026-11-16:
 // - GET <site>/api/listings/lookup?repo=<repository URL> -> {"listings":[{"slug","url","rating","scannedAt","scanCommit",
 //   "scriptsCommit","pushedAt","scriptsScan"}]}; scanCommit and scriptsCommit may each be null; an unknown repository answers
-//   {"listings":[]}, an unusable one 400, and more than 60 requests a minute 429.
+//   {"listings":[]}, an unusable one 400, and more than 60 requests a minute 429. Since 2026-11-24 (findsafeskills deep-results) it
+//   also answers "deepResultsAccepted": true|false, whether the site takes a deep scan's findings; taken only when exactly true.
 // - GET api.github.com/repos/<o>/<r>/compare/<base>...<head>?per_page=1 -> {"status": "ahead"|"behind"|"diverged"|"identical",
 //   "ahead_by", "behind_by", ...}, where ahead means head is newer than base; an unknown commit answers 404.
 const DEFAULT_SITE_URL = "https://findsafeskills.com";
@@ -64,7 +65,7 @@ async function lookUp(target, fetchImpl, base) {
   if (!isObject(body) || !Array.isArray(body.listings) || !body.listings.every(isObject)) {
     return { ok: false, status: "unreachable", reason: `did not answer a list of listings: ${url}` };
   }
-  return { ok: true, listings: body.listings };
+  return { ok: true, listings: body.listings, deepResultsAccepted: body.deepResultsAccepted === true };
 }
 
 // How this commit relates to the scanned one, from GitHub's compare call; for other hosts, or when the call fails, not compared.
@@ -118,7 +119,7 @@ async function compareWithSite(target, commit, fetchImpl, base = siteUrl()) {
       scripts: await compare(commitOrNull(listing.scriptsCommit)),
     });
   }
-  return { status: "listed", listings, more: Math.max(0, found.listings.length - MAX_LISTINGS) };
+  return { status: "listed", listings, more: Math.max(0, found.listings.length - MAX_LISTINGS), deepResultsAccepted: found.deepResultsAccepted };
 }
 
-module.exports = { compareWithSite, siteUrl };
+module.exports = { compareWithSite, siteUrl, repositoryUrl };

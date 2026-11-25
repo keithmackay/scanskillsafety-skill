@@ -194,10 +194,16 @@ function deleteSaved(id, { dir = sendFolder(), uid = currentUid() } = {}) {
   }
 }
 
-// Every saved payload more than a day old is deleted, on every run.
+// Every saved payload more than a day old is deleted, on every run; a folder that cannot be listed never stops a scan.
 function pruneSaved({ dir = sendFolder(), uid = currentUid(), now = Date.now() } = {}) {
   if (!existingFolder(dir, uid)) return;
-  for (const name of fs.readdirSync(dir).filter((n) => SAVED_FILE.test(n))) {
+  let names;
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const name of names.filter((n) => SAVED_FILE.test(n))) {
     const file = path.join(dir, name);
     try {
       if (now - fs.lstatSync(file).mtimeMs > DAY_MS) fs.rmSync(file, { force: true });
