@@ -252,7 +252,7 @@ After a `--deep` run, the tool can offer to send its findings to findsafeskills,
 - `repository` (the repository's address), `commit`, `toolVersion` and `scannerVersion`.
 - `findings`, each with `kind` (`scanner`, `malicious-package`, `package-source` or `claude`), `file` (relative to the repository, with a subfolder target's folder in front), `line` (or null), `category`, `severity` (`critical` or `warning`), `detail` (null for a `claude` finding, whose reason is never sent) and `excerpt` (a `claude` finding's is the line it quoted).
 
-These are the scan's warnings and criticals, OSV's malicious-package records, packages from outside the registry, and up to 10 of Claude's findings. At most 200 findings are sent, worst first, and findings are dropped from the end until the document is within 256 KB. If not even one fits, nothing is offered.
+These are the scan's warnings and criticals, OSV's malicious-package records, packages from outside the registry, and up to 10 of Claude's findings. At most 200 findings are sent, worst first, and findings are dropped from the end until the document is within 256 KB. If not even one fits, nothing is offered: for an agent `deep.send.id` is null and `deep.send.reason` says why.
 
 **What is never sent.** Notes, findings in test files nothing launches, known vulnerabilities, what runs at install and start-up, local paths, and anything about your machine or you.
 
