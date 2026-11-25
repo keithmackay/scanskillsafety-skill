@@ -15,6 +15,21 @@ const { isObject, parseJson } = require("./util");
 
 // The kind a sent finding has, by the source the scan gives it.
 const KIND_OF_SOURCE = { scanner: "scanner", osv: "malicious-package", deep: "package-source" };
+// The categories each kind may have, as the site's validator has them.
+const SCANNER_CATEGORIES = [
+  "role-override", "exfiltration", "obfuscation", "secrets", "destructive-commands", "install-script", "persistence", "suspicious-download",
+  "remote-access", "privilege-escalation", "crypto-mining", "known-campaign", "concealment",
+];
+const CATEGORIES_OF = {
+  scanner: SCANNER_CATEGORIES,
+  "malicious-package": ["malicious-package"],
+  "package-source": ["package-source"],
+  claude: [
+    "role-override", "exfiltration", "secrets", "remote-access", "persistence", "suspicious-download", "obfuscation",
+    "destructive-commands", "privilege-escalation", "crypto-mining", "concealment", "install-script",
+  ],
+};
+const LINE_MAX = 10_000_000;
 const SEVERITY_RANK = { critical: 0, warning: 1 };
 // The site's limits (findsafeskills src/lib/deepResults/submission.ts and POST /api/deep-results), kept to so a send is never refused.
 const MAX_FINDINGS = 200;
@@ -33,18 +48,23 @@ const subfolderParts = (subpath) => {
   return parts.includes("..") ? null : parts;
 };
 // A path inside the repository, as the site requires: no backslash, no empty, "." or ".." part, not absolute.
-const isRepositoryPath = (path) => !path.includes("\\") && path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+const isRepositoryPath = (file) => !file.includes("\\") && file.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 const isSent = (f) => f.severity === "critical" || f.severity === "warning";
-// The site refuses a scan finding with no detail and a Claude finding with no line or quote; a missing field is never sent as text.
-const isAccepted = (f) =>
-  typeof (f.source === undefined ? f.path : f.file) === "string" &&
-  (f.source === undefined ? Number.isInteger(f.line) && typeof f.quote === "string" : typeof f.detail === "string" && f.detail !== "");
+const isLine = (line) => Number.isInteger(line) && line >= 1 && line <= LINE_MAX;
+// The site refuses a scan finding with no detail, a Claude finding with no line or quote, a line outside 1..10,000,000 and a category
+// the kind does not have; a missing field is never sent as text. A scan finding with no line (absent) is sent with a null one.
+const isAccepted = (kind, f) =>
+  CATEGORIES_OF[kind].includes(f.category) &&
+  (kind === "claude"
+    ? typeof f.path === "string" && isLine(f.line) && typeof f.quote === "string"
+    : typeof f.file === "string" && typeof f.detail === "string" && f.detail !== "" && (!Number.isInteger(f.line) || isLine(f.line)));
 
-// The finding as sent, or null when its file is not a path the site accepts (a path is never cut, so it cannot become a different one).
+// The finding as sent, or null when its file is not a path the site accepts (a path too long is dropped, never cut;
+// an unprintable character is replaced, and the finding dropped when what is left is not a path the site accepts).
 function sentFinding(parts, kind, file, line, category, severity, detail, excerpt) {
-  const path = [...parts, file].join("/");
-  if (Array.from(path).length > FILE_MAX) return null;
-  const sentPath = shown(path, FILE_MAX);
+  const joined = [...parts, file].join("/");
+  if (Array.from(joined).length > FILE_MAX) return null;
+  const sentPath = shown(joined, FILE_MAX);
   if (!isRepositoryPath(sentPath)) return null;
   return {
     kind,
@@ -67,7 +87,7 @@ function buildPayload({ repository, subpath, commit, findings, claudeFindings, t
   const header = { repository: shown(repository, REPOSITORY_MAX), commit, toolVersion, scannerVersion };
   if (parts === null) return { ...header, findings: [] };
   const fromScan = findings
-    .filter((f) => isSent(f) && isAccepted(f) && Object.hasOwn(KIND_OF_SOURCE, f.source) && (f.source !== "osv" || f.category === "malicious-package"))
+    .filter((f) => isSent(f) && Object.hasOwn(KIND_OF_SOURCE, f.source) && isAccepted(KIND_OF_SOURCE[f.source], f))
     .map((f) => {
       const line = Number.isInteger(f.line) ? f.line : null;
       const excerpt = line === null ? null : typeof f.excerpt === "string" ? f.excerpt : quoteLine(textOf.get(f.file) ?? "", line);
@@ -75,7 +95,7 @@ function buildPayload({ repository, subpath, commit, findings, claudeFindings, t
     })
     .filter(Boolean);
   const fromClaude = claudeFindings
-    .filter((f) => isSent(f) && isAccepted(f))
+    .filter((f) => isSent(f) && isAccepted("claude", f))
     .map((f) => sentFinding(parts, "claude", f.path, f.line, f.category, f.severity, null, f.quote))
     .filter(Boolean)
     .sort(worstFirst)

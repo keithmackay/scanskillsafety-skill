@@ -145,6 +145,20 @@ test("a finding missing its detail, file or quote is dropped, never sent as the 
   assert.ok(!JSON.stringify(sent).includes("undefined"));
 });
 
+test("a finding the site would refuse for its line or its category is dropped and the others are kept", () => {
+  const sent = payloadOf(
+    [
+      scanner({ line: 0 }), scanner({ line: -3 }), scanner({ line: 10_000_001 }), scanner({ category: "github-tos-block" }),
+      scanner({ category: "known-vulnerability" }), scanner({ category: "not-a-category" }), scanner({ line: 10_000_000, file: "edge.sh" }),
+      { severity: "critical", category: "package-source", source: "osv", file: "package-lock.json", line: 2, detail: "x" },
+      { severity: "warning", category: "malicious-package", source: "deep", file: "yarn.lock", line: null, detail: "x" },
+      { severity: "warning", category: "role-override", source: "deep", file: "yarn.lock", line: null, detail: "x" },
+    ],
+    [claude({ line: 0 }), claude({ line: 10_000_001 }), claude({ category: "known-campaign" }), claude({ category: "malicious-package" }), claude({ line: 1, path: "a.py" })],
+  );
+  assert.deepEqual(sent.findings.map((f) => [f.kind, f.file, f.line]), [["scanner", "edge.sh", 10_000_000], ["claude", "a.py", 1]]);
+});
+
 test("fitPayload offers nothing when there are no findings", () => {
   assert.equal(fitPayload(payloadOf([])), null);
 });
