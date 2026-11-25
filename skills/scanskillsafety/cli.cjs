@@ -61,7 +61,7 @@ Examples:
   scanskillsafety --deep --ref v1.2.0 https://github.com/someone/some-skill
 
 Exit codes:
-  0  green: no known pattern found
+  0  green: no known pattern found; for --send-ok, the findings were sent
   1  yellow: warnings only
   2  red: at least one critical finding
   3  could not scan (bad arguments, bad target, nothing found, network error), not a clean result; for --send-ok, nothing was sent
