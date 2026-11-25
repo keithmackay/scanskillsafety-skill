@@ -18,14 +18,21 @@ const redRun = () => ({
 const quiet = { print: () => {}, write: () => {} };
 
 test("a send to a site that cannot be reached, or that refuses it, leaves the exit code the scan's", async () => {
-  const expected = exitCodeFor(redRun());
-  for (const answer of [new Error("connect ECONNREFUSED 127.0.0.1:9"), { status: 429, body: { error: "Too many requests" } }]) {
-    const fetchImpl = fakeFetch({ "https://findsafeskills.com/api/deep-results": answer });
-    const code = await finishDeepRun(redRun(), { json: false, interactive: true, ask: async () => "y", fetchImpl, ...quiet });
-    assert.equal(code, expected);
-    assert.equal(fetchImpl.calls.length, 1);
+  const saved = process.env.FINDSAFESKILLS_URL;
+  delete process.env.FINDSAFESKILLS_URL;
+  try {
+    const expected = exitCodeFor(redRun());
+    for (const answer of [new Error("connect ECONNREFUSED 127.0.0.1:9"), { status: 429, body: { error: "Too many requests" } }]) {
+      const fetchImpl = fakeFetch({ "https://findsafeskills.com/api/deep-results": answer });
+      const code = await finishDeepRun(redRun(), { json: false, interactive: true, ask: async () => "y", fetchImpl, ...quiet });
+      assert.equal(code, expected);
+      assert.deepEqual(fetchImpl.calls, ["https://findsafeskills.com/api/deep-results"]);
+    }
+    assert.equal(expected, 2);
+  } finally {
+    if (saved === undefined) delete process.env.FINDSAFESKILLS_URL;
+    else process.env.FINDSAFESKILLS_URL = saved;
   }
-  assert.equal(expected, 2);
 });
 
 test("an agent's run saves the payload, prints its send id with the report, sends nothing, and exits with the scan's code", { skip: process.platform === "win32" && "POSIX modes" }, async () => {

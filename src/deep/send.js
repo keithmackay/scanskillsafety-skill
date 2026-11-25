@@ -99,8 +99,9 @@ function fitPayload(payload) {
   return kept === 0 ? null : { ...payload, findings: payload.findings.slice(0, kept) };
 }
 
-const SEND_FOLDER = "scanskillsafety-send";
+// A send id: the SHA-256 of the saved bytes, in hex.
 const SEND_ID = /^[0-9a-f]{64}$/;
+const SEND_FOLDER = "scanskillsafety-send";
 const SAVED_FILE = /^[0-9a-f]{64}\.json$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -245,6 +246,8 @@ async function postPayload(bytes, fetchImpl, base = siteUrl()) {
 
 const PRIVACY_PATH = "/privacy#deep-scan-results";
 const privacyLink = (base = siteUrl()) => `${base}${PRIVACY_PATH}`;
+const siteHost = () => new URL(siteUrl()).host;
+const sentMessage = (receipt) => `Sent: findsafeskills received them (receipt ${receipt}); nothing is shown until it is reproduced and reviewed.`;
 const agreed = (answer) => /^\s*(y|yes)\s*$/i.test(answer ?? "");
 
 // After a run that can send findings: in a terminal the exact payload and [y/N], sending only on yes; for an agent the payload saved
@@ -262,11 +265,9 @@ async function offerToSend(result, { interactive, ask, write, fetchImpl, saveOpt
     write("Not sent.");
     return;
   }
-  write(`Will contact: ${new URL(siteUrl()).host} (receives the findings listed above).`);
+  write(`Will contact: ${siteHost()} (receives the findings listed above).`);
   const sent = await postPayload(bytes, fetchImpl);
-  write(sent.ok
-    ? `Sent: findsafeskills received them (receipt ${sent.receipt}); nothing is shown until it is reproduced and reviewed.`
-    : `Not sent: ${sent.reason}`);
+  write(sent.ok ? sentMessage(sent.receipt) : `Not sent: ${sent.reason}`);
 }
 
 const SAVED_SERVICE = "receives the findings saved under this id";
@@ -276,7 +277,13 @@ const NO_SAVED = "no saved findings with that id; run the scan again";
 async function sendSaved(id, { fetchImpl, write, saveOptions = {} }) {
   const saved = readSaved(id, saveOptions);
   if (!saved.ok) return { code: 3, sent: false, reason: NO_SAVED };
-  const service = `${new URL(siteUrl()).host} (${SAVED_SERVICE})`;
+  let host;
+  try {
+    host = siteHost();
+  } catch {
+    return { code: 3, sent: false, reason: "FINDSAFESKILLS_URL is not a web address; nothing was sent and the saved findings are kept" };
+  }
+  const service = `${host} (${SAVED_SERVICE})`;
   write(`Will contact: ${service}.`);
   const sent = await postPayload(saved.bytes, fetchImpl);
   if (!sent.ok) return { code: 3, sent: false, reason: sent.reason, service };
@@ -284,4 +291,4 @@ async function sendSaved(id, { fetchImpl, write, saveOptions = {} }) {
   return { code: 0, sent: true, receipt: sent.receipt, service };
 }
 
-module.exports = { postPayload, buildPayload, fitPayload, payloadBytes, sendId, saveForSending, readSaved, deleteSaved, pruneSaved, offerToSend, sendSaved, privacyLink };
+module.exports = { postPayload, buildPayload, fitPayload, payloadBytes, sendId, saveForSending, readSaved, deleteSaved, pruneSaved, offerToSend, sendSaved, privacyLink, sentMessage, SEND_ID };

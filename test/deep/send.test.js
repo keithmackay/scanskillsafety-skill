@@ -390,6 +390,25 @@ test("--send-ok sends the saved bytes, unscanned, names the service first, delet
   assert.deepEqual(fs.readdirSync(dir), []);
 });
 
+test("--send-ok with a FINDSAFESKILLS_URL that is not an address exits 3, names it, sends nothing and keeps the file", posixOnly, async () => {
+  const saved = process.env.FINDSAFESKILLS_URL;
+  process.env.FINDSAFESKILLS_URL = "not an address";
+  try {
+    const dir = folder();
+    const { id } = saveForSending(BYTES, { dir });
+    const fetchImpl = fakeFetch({});
+    const outcome = await sendSaved(id, { fetchImpl, write: () => {}, saveOptions: { dir } });
+    assert.equal(outcome.code, 3);
+    assert.equal(outcome.sent, false);
+    assert.match(outcome.reason, /FINDSAFESKILLS_URL/);
+    assert.deepEqual(fetchImpl.calls, []);
+    assert.deepEqual(fs.readdirSync(dir), [`${id}.json`]);
+  } finally {
+    if (saved === undefined) delete process.env.FINDSAFESKILLS_URL;
+    else process.env.FINDSAFESKILLS_URL = saved;
+  }
+});
+
 test("--send-ok sends nothing and exits 3 for an id with no saved, unaltered, recent file; a failed request keeps the file", posixOnly, async () => {
   const dir = folder();
   const fetchImpl = fakeFetch({ [SITE]: { status: 500, body: "" } });

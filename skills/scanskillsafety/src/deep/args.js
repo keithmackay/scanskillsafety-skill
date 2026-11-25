@@ -4,6 +4,7 @@
 "use strict";
 
 const { parseArgs } = require("util");
+const { SEND_ID } = require("./send");
 
 const OPTIONS = {
   json: { type: "boolean" },
@@ -58,7 +59,7 @@ function parseCliArgs(argv) {
   };
 }
 
-const SEND_ID = /^[0-9a-f]{64}$/;
+const SEND_ID_NEEDED = "--send-ok takes the send id the scan printed";
 const isSendOk = (argv) => argv.some((a) => a === "--send-ok" || a.startsWith("--send-ok="));
 
 // --send-ok <id> is a command of its own: it sends findings already saved, so it scans nothing and takes no other option but --json.
@@ -66,11 +67,12 @@ function parseSendOkArgs(argv) {
   let parsed;
   try {
     parsed = parseArgs({ args: argv, options: { json: { type: "boolean" }, "send-ok": { type: "string" } }, allowPositionals: true, strict: true });
-  } catch {
+  } catch (err) {
+    if (err.code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE" && /--send-ok/.test(err.message)) return { ok: false, error: SEND_ID_NEEDED };
     return { ok: false, error: "--send-ok takes no option but --json" };
   }
   if (parsed.positionals.length > 0) return { ok: false, error: "--send-ok sends findings already saved and scans nothing: give no target" };
-  if (!SEND_ID.test(parsed.values["send-ok"] ?? "")) return { ok: false, error: "--send-ok takes the send id the scan printed" };
+  if (!SEND_ID.test(parsed.values["send-ok"] ?? "")) return { ok: false, error: SEND_ID_NEEDED };
   return { ok: true, id: parsed.values["send-ok"], json: Boolean(parsed.values.json) };
 }
 

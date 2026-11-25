@@ -62,6 +62,8 @@ test("--send-ok takes a 64-hex send id and only --json; it scans nothing, so it 
   assert.deepEqual(parseSendOkArgs(["--send-ok", id, "https://github.com/o/r"]), { ok: false, error: "--send-ok sends findings already saved and scans nothing: give no target" });
   assert.deepEqual(parseSendOkArgs(["--send-ok", id, "--deep"]), { ok: false, error: "--send-ok takes no option but --json" });
   assert.deepEqual(parseSendOkArgs(["--send-ok", "../x"]), { ok: false, error: "--send-ok takes the send id the scan printed" });
+  assert.deepEqual(parseSendOkArgs(["--send-ok"]), { ok: false, error: "--send-ok takes the send id the scan printed" });
+  assert.deepEqual(parseSendOkArgs(["--json", "--send-ok"]), { ok: false, error: "--send-ok takes the send id the scan printed" });
 });
 
 test("--no-send turns the offer to send off, and needs --deep", () => {

@@ -8,7 +8,7 @@
 const { scanTarget, formatText, exitCodeFor } = require("./src/scanTarget");
 const { parseCliArgs, parseSendOkArgs, isSendOk, DEFAULT_MODEL } = require("./src/deep/args");
 const { runDeep } = require("./src/deep/runDeep");
-const { sendSaved, pruneSaved } = require("./src/deep/send");
+const { sendSaved, pruneSaved, sentMessage } = require("./src/deep/send");
 const { finishDeepRun } = require("./src/deep/finishDeep");
 const { formatServices, formatPlan } = require("./src/deep/formatDeep");
 const readline = require("readline");
@@ -102,7 +102,7 @@ async function main(argv) {
     const outcome = await sendSaved(args.id, { fetchImpl: fetch, write: (text) => console.error(text) });
     const { code, ...shown } = outcome;
     if (args.json) console.log(JSON.stringify(printableStrings(shown), null, 2));
-    else if (outcome.sent) console.log(`Sent: findsafeskills received them (receipt ${outcome.receipt}); nothing is shown until it is reproduced and reviewed.`);
+    else if (outcome.sent) console.log(sentMessage(outcome.receipt));
     else console.error(`scanskillsafety: ${outcome.reason}`);
     return code;
   }
