@@ -225,7 +225,7 @@ async function postPayload(bytes, fetchImpl, base = siteUrl()) {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (err) {
-    return { ok: false, reason: `network error (${err.message}): ${url}` };
+    return { ok: false, reason: `network error (${printable(err.message)}): ${url}` };
   }
   if (!response.ok) {
     await response.body?.cancel();

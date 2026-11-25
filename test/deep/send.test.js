@@ -336,6 +336,11 @@ test("in a terminal, anything but yes sends nothing", async () => {
   }
 });
 
+test("a network error's message reaches the reason with no control character", async () => {
+  const fetchImpl = fakeFetch({ [SITE]: new Error("reset\u001b[2J\nby peer") });
+  assert.deepEqual(await postPayload(BYTES, fetchImpl), { ok: false, reason: `network error (reset?[2J?by peer): ${SITE}` });
+});
+
 test("in a terminal, a failed request is said and changes nothing else", async () => {
   const { events, write } = recorder();
   const fetchImpl = fakeFetch({ [SITE]: new Error("socket hang up") });
