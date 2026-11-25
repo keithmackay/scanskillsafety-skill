@@ -8,7 +8,7 @@ const { execFileSync, spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const { makeTree, fakeFetch } = require("../helpers");
-const { buildPayload, fitPayload, payloadBytes, sendId, saveForSending, readSaved, pruneSaved, deleteSaved, postPayload } = require("../../src/deep/send");
+const { buildPayload, fitPayload, payloadBytes, sendId, saveForSending, readSaved, pruneSaved, deleteSaved, postPayload, offerToSend, privacyLink } = require("../../src/deep/send");
 const { printable, printableStrings } = require("../../src/printable");
 
 const SHA = "c".repeat(40);
@@ -302,4 +302,61 @@ test("a failed request says why, and an answer with no receipt is not taken for 
     [{ status: 202, body: "not json" }, `did not answer a receipt: ${SITE}`],
   ];
   for (const [answer, reason] of cases) assert.deepEqual(await postPayload(BYTES, fakeFetch({ [SITE]: answer })), { ok: false, reason });
+});
+
+const offered = () => ({ deep: { send: { payload: payloadOf([scanner()]) } } });
+const recorder = () => {
+  const events = [];
+  return { events, write: (text) => events.push(["write", text]) };
+};
+
+test("in a terminal: the exact payload and the privacy link, then [y/N]; on yes the service is named before the request, then the receipt", async () => {
+  const { events, write } = recorder();
+  const fetchImpl = fakeFetch({ [SITE]: () => (events.push(["request"]), { status: 202, body: { receipt: RECEIPT } }) });
+  const ask = async (q) => (events.push(["ask", q]), "y");
+
+  await offerToSend(offered(), { interactive: true, ask, write, fetchImpl });
+
+  assert.deepEqual(events, [
+    ["write", `findsafeskills would receive exactly this (what it keeps: ${privacyLink()}):\n${BYTES}`],
+    ["ask", "Send these findings to findsafeskills? [y/N] "],
+    ["write", "Will contact: findsafeskills.com (receives the findings listed above)."],
+    ["request"],
+    ["write", `Sent: findsafeskills received them (receipt ${RECEIPT}); nothing is shown until it is reproduced and reviewed.`],
+  ]);
+});
+
+test("in a terminal, anything but yes sends nothing", async () => {
+  for (const answer of ["", "n", "no", "maybe"]) {
+    const { events, write } = recorder();
+    const fetchImpl = fakeFetch({});
+    await offerToSend(offered(), { interactive: true, ask: async () => answer, write, fetchImpl });
+    assert.deepEqual(fetchImpl.calls, []);
+    assert.deepEqual(events.at(-1), ["write", "Not sent."]);
+  }
+});
+
+test("in a terminal, a failed request is said and changes nothing else", async () => {
+  const { events, write } = recorder();
+  const fetchImpl = fakeFetch({ [SITE]: new Error("socket hang up") });
+  await offerToSend(offered(), { interactive: true, ask: async () => "yes", write, fetchImpl });
+  assert.deepEqual(events.at(-1), ["write", `Not sent: network error (socket hang up): ${SITE}`]);
+});
+
+test("for an agent: nothing is asked or sent; the payload is saved and deep.send carries its id", posixOnly, async () => {
+  const dir = folder();
+  const result = offered();
+  const fetchImpl = fakeFetch({});
+  await offerToSend(result, { interactive: false, ask: async () => assert.fail("asked"), write: () => assert.fail("wrote"), fetchImpl, saveOptions: { dir } });
+  assert.deepEqual(result.deep.send, { id: sendId(BYTES), payload: payloadOf([scanner()]) });
+  assert.deepEqual(fetchImpl.calls, []);
+  assert.equal(fs.readFileSync(path.join(dir, `${sendId(BYTES)}.json`), "utf-8"), BYTES);
+});
+
+test("for an agent, a payload that could not be saved has no id and says why", posixOnly, async () => {
+  const dir = folder();
+  fs.mkdirSync(dir, { mode: 0o755 });
+  const result = offered();
+  await offerToSend(result, { interactive: false, fetchImpl: fakeFetch({}), saveOptions: { dir } });
+  assert.deepEqual(result.deep.send, { id: null, reason: `could not save them for --send-ok (${dir} can be opened by other users)`, payload: payloadOf([scanner()]) });
 });

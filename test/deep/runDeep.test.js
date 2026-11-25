@@ -15,6 +15,7 @@ const NO_GIT = { found: false, filter: false, endOfOptions: false };
 const runDeep = (input, options, deps = {}) => runDeepWith(input, options, { git: NO_GIT, ...deps });
 const hasGit = spawnSync("git", ["--version"]).status === 0;
 const { formatDeep, formatServices } = require("../../src/deep/formatDeep");
+const { payloadBytes, privacyLink } = require("../../src/deep/send");
 const { planReading } = require("../../src/deep/reading");
 const { exitCodeFor } = require("../../src/scanTarget");
 const { makeTree, fakeFetch } = require("../helpers");
@@ -406,6 +407,25 @@ test("a package-lock.json version holding terminal escapes is a source it could 
   const out = formatDeep(result);
   assert.doesNotMatch(out, /[\u001b\u0007]/);
   assert.doesNotMatch(out.replace(/\n/g, ""), /[\p{Cc}\p{Cf}]/u);
+});
+
+test("the text output ends with the findings that can be sent and how an agent sends them, or why they could not be saved", () => {
+  const tree = makeTree({ "SKILL.md": "hi" });
+  const base = { target: tree, rating: "red", scannedFiles: ["SKILL.md"], findings: [], notices: [], errors: [], nonGoals: [] };
+  const deep = { read: true, commit: SHA, changed: false, changesChecked: true, note: null, leftOut: [], fetchedSeparately: [], route: null, installTime: [], testFindings: [], launchedTests: [], site: { status: "off" }, packages: { status: "off" }, claude: { status: "off" } };
+  const payload = { repository: "https://github.com/o/r", commit: SHA, toolVersion: "1.5.0", scannerVersion: "v", findings: [] };
+  const id = "e".repeat(64);
+  const out = formatDeep({ ...base, deep: { ...deep, send: { id, payload } } });
+  assert.ok(out.endsWith([
+    `Findings that can be sent to findsafeskills (not sent; what it keeps: ${privacyLink()}):`,
+    payloadBytes(payload),
+    `To send them, ask the person first; if they agree, run scanskillsafety --send-ok ${id}. Never pass --send-ok without their yes.`,
+  ].join("\n")), out);
+  const unsaved = formatDeep({ ...base, deep: { ...deep, send: { id: null, reason: "could not save them for --send-ok (/tmp/x can be opened by other users)", payload } } });
+  assert.match(unsaved, /\nFindings were not offered to findsafeskills: could not save them for --send-ok \(\/tmp\/x can be opened by other users\)\.$/);
+  const tooLarge = formatDeep({ ...base, deep: { ...deep, send: { id: null, reason: "not even one finding fits within the 256 KB findsafeskills takes", payload: null } } });
+  assert.match(tooLarge, /\nFindings were not offered to findsafeskills: not even one finding fits within the 256 KB findsafeskills takes\.$/);
+  assert.ok(!formatDeep({ ...base, deep }).includes("--send-ok"));
 });
 
 test("the text output's findsafeskills section: each listing's rating, page and how its scans relate to this commit", () => {

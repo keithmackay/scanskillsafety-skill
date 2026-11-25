@@ -1,7 +1,7 @@
 // ABOUTME: The deep scan's text output: the plain scan's text, then the commit, the files read and left out, what runs at
 // ABOUTME: install and start-up, the package check and packages from outside the registry, how the commit relates to what
-// ABOUTME: findsafeskills scanned, findings in test files nothing launches and Claude's reading (its plan, or what it found); and
-// ABOUTME: the services line.
+// ABOUTME: findsafeskills scanned, findings in test files nothing launches and Claude's reading (its plan, or what it found), and the
+// ABOUTME: findings it can send back; and the services line.
 "use strict";
 
 const { formatText, pushFinding } = require("../scanTarget");
@@ -9,6 +9,7 @@ const { printable, cut, printableLines } = require("../printable");
 const { n } = require("./util");
 const { comesFrom, lineText, packageName, FIELD_MAX } = require("./sourceText");
 const { NO_PINS_REASON } = require("./lockfiles");
+const { payloadBytes, privacyLink } = require("./send");
 
 const COMMAND_MAX = 300;
 const SITE_TEXT_MAX = 300;
@@ -179,6 +180,18 @@ function claudeLines(claude) {
   return lines;
 }
 
+// The findings an agent may send, exactly as they would be sent, and the command it may run only on the person's yes.
+// A terminal run's offer has no id: it asks after the report instead.
+function sendLines(send) {
+  if (!send || send.id === undefined) return [];
+  if (send.id === null) return [`Findings were not offered to findsafeskills: ${send.reason}.`];
+  return [
+    `Findings that can be sent to findsafeskills (not sent; what it keeps: ${privacyLink()}):`,
+    ...payloadBytes(send.payload).split("\n"),
+    `To send them, ask the person first; if they agree, run scanskillsafety --send-ok ${send.id}. Never pass --send-ok without their yes.`,
+  ];
+}
+
 function formatDeep(result) {
   const text = formatText(result);
   if (!result.deep.read) return text;
@@ -198,6 +211,7 @@ function formatDeep(result) {
     for (const f of deep.testFindings) pushFinding(lines, f, f.severity === "info" ? "note" : f.severity);
   }
   lines.push(...claudeLines(deep.claude));
+  lines.push(...sendLines(deep.send));
   return [text, printableLines(lines)].join("\n");
 }
 

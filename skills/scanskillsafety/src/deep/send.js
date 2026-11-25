@@ -237,4 +237,30 @@ async function postPayload(bytes, fetchImpl, base = siteUrl()) {
   return { ok: true, receipt: body.receipt };
 }
 
-module.exports = { postPayload, buildPayload, fitPayload, payloadBytes, sendId, saveForSending, readSaved, deleteSaved, pruneSaved };
+const PRIVACY_PATH = "/privacy#deep-scan-results";
+const privacyLink = (base = siteUrl()) => `${base}${PRIVACY_PATH}`;
+const agreed = (answer) => /^\s*(y|yes)\s*$/i.test(answer ?? "");
+
+// After a run that can send findings: in a terminal the exact payload and [y/N], sending only on yes; for an agent the payload saved
+// under its id, which deep.send then carries, for --send-ok. The scan's result and exit code are the same whatever happens here.
+async function offerToSend(result, { interactive, ask, write, fetchImpl, saveOptions = {} }) {
+  const { payload } = result.deep.send;
+  const bytes = payloadBytes(payload);
+  if (!interactive) {
+    const saved = saveForSending(bytes, saveOptions);
+    result.deep.send = saved.ok ? { id: saved.id, payload } : { id: null, reason: `could not save them for --send-ok (${saved.reason})`, payload };
+    return;
+  }
+  write(`findsafeskills would receive exactly this (what it keeps: ${privacyLink()}):\n${bytes}`);
+  if (!agreed(await ask("Send these findings to findsafeskills? [y/N] "))) {
+    write("Not sent.");
+    return;
+  }
+  write(`Will contact: ${new URL(siteUrl()).host} (receives the findings listed above).`);
+  const sent = await postPayload(bytes, fetchImpl);
+  write(sent.ok
+    ? `Sent: findsafeskills received them (receipt ${sent.receipt}); nothing is shown until it is reproduced and reviewed.`
+    : `Not sent: ${sent.reason}`);
+}
+
+module.exports = { postPayload, buildPayload, fitPayload, payloadBytes, sendId, saveForSending, readSaved, deleteSaved, pruneSaved, offerToSend, privacyLink };
