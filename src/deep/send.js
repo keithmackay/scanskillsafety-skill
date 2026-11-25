@@ -9,6 +9,9 @@ const path = require("path");
 const { printable, cut } = require("../printable");
 const { quoteLine } = require("./reading");
 const { NO_FOLLOW, NO_BLOCK } = require("./openFlags");
+const { siteUrl } = require("./siteCompare");
+const { readTextWithin } = require("../fetchRemote");
+const { isObject, parseJson } = require("./util");
 
 // The kind a sent finding has, by the source the scan gives it.
 const KIND_OF_SOURCE = { scanner: "scanner", osv: "malicious-package", deep: "package-source" };
@@ -204,4 +207,34 @@ function pruneSaved({ dir = sendFolder(), uid = currentUid(), now = Date.now() }
   }
 }
 
-module.exports = { buildPayload, fitPayload, payloadBytes, sendId, saveForSending, readSaved, deleteSaved, pruneSaved };
+const RECEIPT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const ANSWER_MAX_BYTES = 64 * 1024;
+const REQUEST_TIMEOUT_MS = 30_000;
+
+const endpoint = (base = siteUrl()) => `${base}/api/deep-results`;
+
+// Posts the exact bytes to the site; the receipt it answers, or why there is none.
+async function postPayload(bytes, fetchImpl, base = siteUrl()) {
+  const url = endpoint(base);
+  let response;
+  try {
+    response = await fetchImpl(url, {
+      method: "POST",
+      headers: { "User-Agent": "scanskillsafety", "Content-Type": "application/json" },
+      body: bytes,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (err) {
+    return { ok: false, reason: `network error (${err.message}): ${url}` };
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    return { ok: false, reason: `HTTP ${response.status}: ${url}` };
+  }
+  const answer = await readTextWithin(response, url, ANSWER_MAX_BYTES);
+  const body = answer.ok ? parseJson(answer.text) : null;
+  if (!isObject(body) || typeof body.receipt !== "string" || !RECEIPT.test(body.receipt)) return { ok: false, reason: `did not answer a receipt: ${url}` };
+  return { ok: true, receipt: body.receipt };
+}
+
+module.exports = { postPayload, buildPayload, fitPayload, payloadBytes, sendId, saveForSending, readSaved, deleteSaved, pruneSaved };

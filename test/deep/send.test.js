@@ -7,8 +7,8 @@ const crypto = require("crypto");
 const { execFileSync, spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
-const { makeTree } = require("../helpers");
-const { buildPayload, fitPayload, payloadBytes, sendId, saveForSending, readSaved, pruneSaved, deleteSaved } = require("../../src/deep/send");
+const { makeTree, fakeFetch } = require("../helpers");
+const { buildPayload, fitPayload, payloadBytes, sendId, saveForSending, readSaved, pruneSaved, deleteSaved, postPayload } = require("../../src/deep/send");
 const { printable, printableStrings } = require("../../src/printable");
 
 const SHA = "c".repeat(40);
@@ -269,4 +269,37 @@ test("deleting a saved file never throws, and never reaches into a folder or a l
   assert.equal(deleteSaved(id, { dir }), true);
   assert.equal(fs.existsSync(file), false);
   assert.equal(deleteSaved(id, { dir }), false);
+});
+
+const RECEIPT = "123e4567-e89b-42d3-a456-426614174000";
+const SITE = "https://findsafeskills.com/api/deep-results";
+
+test("the request posts the exact bytes to the site's endpoint and gives the receipt", async () => {
+  const fetchImpl = fakeFetch({ [SITE]: (init) => (init.method === "POST" ? { status: 202, body: { receipt: RECEIPT, message: "received" } } : { status: 405, body: "" }) });
+  assert.deepEqual(await postPayload(BYTES, fetchImpl), { ok: true, receipt: RECEIPT });
+  assert.equal(fetchImpl.options[0].body, BYTES);
+  assert.equal(fetchImpl.options[0].headers["Content-Type"], "application/json");
+});
+
+test("the request goes to the site FINDSAFESKILLS_URL names", async () => {
+  const saved = process.env.FINDSAFESKILLS_URL;
+  process.env.FINDSAFESKILLS_URL = "http://localhost:3003/";
+  try {
+    const fetchImpl = fakeFetch({ "http://localhost:3003/api/deep-results": { status: 202, body: { receipt: RECEIPT } } });
+    assert.equal((await postPayload(BYTES, fetchImpl)).ok, true);
+  } finally {
+    if (saved === undefined) delete process.env.FINDSAFESKILLS_URL;
+    else process.env.FINDSAFESKILLS_URL = saved;
+  }
+});
+
+test("a failed request says why, and an answer with no receipt is not taken for one", async () => {
+  const cases = [
+    [new Error("getaddrinfo ENOTFOUND findsafeskills.com"), `network error (getaddrinfo ENOTFOUND findsafeskills.com): ${SITE}`],
+    [{ status: 429, body: { error: "Too many requests" } }, `HTTP 429: ${SITE}`],
+    [{ status: 404, body: "Not found" }, `HTTP 404: ${SITE}`],
+    [{ status: 202, body: { receipt: "not-a-receipt\u001b[2J" } }, `did not answer a receipt: ${SITE}`],
+    [{ status: 202, body: "not json" }, `did not answer a receipt: ${SITE}`],
+  ];
+  for (const [answer, reason] of cases) assert.deepEqual(await postPayload(BYTES, fakeFetch({ [SITE]: answer })), { ok: false, reason });
 });
