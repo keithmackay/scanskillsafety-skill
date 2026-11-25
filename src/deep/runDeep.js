@@ -268,11 +268,12 @@ async function packageCheck(files, leftOut, options, fetchImpl) {
   };
 }
 
-// The findings to offer to send: only after a run on a repository the site lists and says takes them, and only when there is at
-// least one (a clean result changes nothing on the site); cut to fit within what the site takes.
+// The findings to offer to send: only after a run on a GitHub repository the site lists and says takes them (it reproduces findings
+// from GitHub alone), and only when there is at least one (a clean result changes nothing on the site); cut to fit within what the
+// site takes.
 function sendOffer(target, options, result, files, fit) {
   const { site } = result.deep;
-  if (!options.send || site.status !== "listed" || site.deepResultsAccepted !== true) return undefined;
+  if (!options.send || target.kind !== "github" || site.status !== "listed" || site.deepResultsAccepted !== true) return undefined;
   const claude = result.deep.claude;
   const payload = buildPayload({
     repository: repositoryUrl(target), subpath: target.subpath ?? "", commit: result.deep.commit, findings: result.findings,
