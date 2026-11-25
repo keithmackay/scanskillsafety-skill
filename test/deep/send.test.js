@@ -8,7 +8,7 @@ const { execFileSync, spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const { makeTree, fakeFetch } = require("../helpers");
-const { buildPayload, fitPayload, payloadBytes, sendId, saveForSending, readSaved, pruneSaved, deleteSaved, postPayload, offerToSend, privacyLink } = require("../../src/deep/send");
+const { buildPayload, fitPayload, payloadBytes, sendId, saveForSending, readSaved, pruneSaved, deleteSaved, postPayload, offerToSend, sendSaved, privacyLink } = require("../../src/deep/send");
 const { printable, printableStrings } = require("../../src/printable");
 
 const SHA = "c".repeat(40);
@@ -364,4 +364,29 @@ test("for an agent, a payload that could not be saved has no id and says why", p
   const result = offered();
   await offerToSend(result, { interactive: false, fetchImpl: fakeFetch({}), saveOptions: { dir } });
   assert.deepEqual(result.deep.send, { id: null, reason: `could not save them for --send-ok (${dir} can be opened by other users)`, payload: payloadOf([scanner()]) });
+});
+
+test("--send-ok sends the saved bytes, unscanned, names the service first, deletes the file once received, and exits 0", posixOnly, async () => {
+  const dir = folder();
+  const { id } = saveForSending(BYTES, { dir });
+  const events = [];
+  const fetchImpl = fakeFetch({ [SITE]: (init) => (events.push(["request", init.body]), { status: 202, body: { receipt: RECEIPT } }) });
+
+  const outcome = await sendSaved(id, { fetchImpl, write: (t) => events.push(["write", t]), saveOptions: { dir } });
+
+  assert.deepEqual(outcome, { code: 0, sent: true, receipt: RECEIPT, service: "findsafeskills.com (receives the findings saved under this id)" });
+  assert.deepEqual(events, [["write", "Will contact: findsafeskills.com (receives the findings saved under this id)."], ["request", BYTES]]);
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test("--send-ok sends nothing and exits 3 for an id with no saved, unaltered, recent file; a failed request keeps the file", posixOnly, async () => {
+  const dir = folder();
+  const fetchImpl = fakeFetch({ [SITE]: { status: 500, body: "" } });
+  assert.deepEqual(await sendSaved("d".repeat(64), { fetchImpl, write: () => {}, saveOptions: { dir } }),
+    { code: 3, sent: false, reason: "no saved findings with that id; run the scan again" });
+  assert.deepEqual(fetchImpl.calls, []);
+  const { id } = saveForSending(BYTES, { dir });
+  assert.deepEqual(await sendSaved(id, { fetchImpl, write: () => {}, saveOptions: { dir } }),
+    { code: 3, sent: false, reason: `HTTP 500: ${SITE}`, service: "findsafeskills.com (receives the findings saved under this id)" });
+  assert.deepEqual(fs.readdirSync(dir), [`${id}.json`]);
 });

@@ -3,7 +3,7 @@
 // ABOUTME: budget and model; unknown, misplaced or malformed options are errors.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { parseCliArgs } = require("../../src/deep/args");
+const { parseCliArgs, parseSendOkArgs, isSendOk } = require("../../src/deep/args");
 
 test("a plain scan takes one target and --json", () => {
   assert.deepEqual(parseCliArgs(["--json", "x"]), { ok: true, target: "x", json: true, deep: null });
@@ -50,4 +50,16 @@ test("--budget takes a positive whole number no larger than JavaScript counts ex
 test("an unknown option is named plainly", () => {
   assert.deepEqual(parseCliArgs(["--jsn", "x"]), { ok: false, error: "unknown option --jsn" });
   assert.deepEqual(parseCliArgs(["-q", "x"]), { ok: false, error: "unknown option -q" });
+});
+
+test("--send-ok takes a 64-hex send id and only --json; it scans nothing, so it takes no target", () => {
+  const id = "e".repeat(64);
+  assert.equal(isSendOk(["--send-ok", id]), true);
+  assert.equal(isSendOk([`--send-ok=${id}`]), true);
+  assert.equal(isSendOk(["--deep", "x"]), false);
+  assert.deepEqual(parseSendOkArgs(["--send-ok", id]), { ok: true, id, json: false });
+  assert.deepEqual(parseSendOkArgs(["--json", "--send-ok", id]), { ok: true, id, json: true });
+  assert.deepEqual(parseSendOkArgs(["--send-ok", id, "https://github.com/o/r"]), { ok: false, error: "--send-ok sends findings already saved and scans nothing: give no target" });
+  assert.deepEqual(parseSendOkArgs(["--send-ok", id, "--deep"]), { ok: false, error: "--send-ok takes no option but --json" });
+  assert.deepEqual(parseSendOkArgs(["--send-ok", "../x"]), { ok: false, error: "--send-ok takes the send id the scan printed" });
 });

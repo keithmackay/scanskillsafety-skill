@@ -6,15 +6,16 @@
 "use strict";
 
 const { scanTarget, formatText, exitCodeFor } = require("./src/scanTarget");
-const { parseCliArgs, DEFAULT_MODEL } = require("./src/deep/args");
+const { parseCliArgs, parseSendOkArgs, isSendOk, DEFAULT_MODEL } = require("./src/deep/args");
 const { runDeep } = require("./src/deep/runDeep");
+const { sendSaved } = require("./src/deep/send");
 const { formatDeep, formatServices, formatPlan } = require("./src/deep/formatDeep");
 const readline = require("readline");
 const { printableStrings } = require("./src/printable");
 
 const { version } = require("./package.json");
 
-const USAGE = "Usage: scanskillsafety [--json] [--deep [deep options]] <local-path-or-repo-url>";
+const USAGE = "Usage: scanskillsafety [--json] [--deep [deep options]] <local-path-or-repo-url>\n       scanskillsafety [--json] --send-ok <send id>";
 
 const HELP = `${USAGE}
 
@@ -80,6 +81,19 @@ async function main(argv) {
   if (argv.includes("--version") || argv.includes("-V")) {
     console.log(`scanskillsafety ${version}`);
     return 0;
+  }
+  if (isSendOk(argv)) {
+    const args = parseSendOkArgs(argv);
+    if (!args.ok) {
+      console.error(`scanskillsafety: ${args.error}\n${USAGE}`);
+      return 3;
+    }
+    const outcome = await sendSaved(args.id, { fetchImpl: fetch, write: (text) => console.error(text) });
+    const { code, ...shown } = outcome;
+    if (args.json) console.log(JSON.stringify(printableStrings(shown), null, 2));
+    else if (outcome.sent) console.log(`Sent: findsafeskills received them (receipt ${outcome.receipt}); nothing is shown until it is reproduced and reviewed.`);
+    else console.error(`scanskillsafety: ${outcome.reason}`);
+    return code;
   }
   const args = parseCliArgs(argv);
   if (!args.ok) {

@@ -1,5 +1,6 @@
 // ABOUTME: Reads scanskillsafety's command line: the target, --json, and for --deep its ref, the services it may contact, the
-// ABOUTME: plan id that agrees to Claude's reading, the token budget and the model. Anything unknown or malformed is an error.
+// ABOUTME: plan id that agrees to Claude's reading, the token budget, the model and whether to offer to send; and --send-ok. Anything
+// ABOUTME: unknown or malformed is an error.
 "use strict";
 
 const { parseArgs } = require("util");
@@ -55,4 +56,20 @@ function parseCliArgs(argv) {
   };
 }
 
-module.exports = { parseCliArgs, DEFAULT_MODEL };
+const SEND_ID = /^[0-9a-f]{64}$/;
+const isSendOk = (argv) => argv.some((a) => a === "--send-ok" || a.startsWith("--send-ok="));
+
+// --send-ok <id> is a command of its own: it sends findings already saved, so it scans nothing and takes no other option but --json.
+function parseSendOkArgs(argv) {
+  let parsed;
+  try {
+    parsed = parseArgs({ args: argv, options: { json: { type: "boolean" }, "send-ok": { type: "string" } }, allowPositionals: true, strict: true });
+  } catch {
+    return { ok: false, error: "--send-ok takes no option but --json" };
+  }
+  if (parsed.positionals.length > 0) return { ok: false, error: "--send-ok sends findings already saved and scans nothing: give no target" };
+  if (!SEND_ID.test(parsed.values["send-ok"] ?? "")) return { ok: false, error: "--send-ok takes the send id the scan printed" };
+  return { ok: true, id: parsed.values["send-ok"], json: Boolean(parsed.values.json) };
+}
+
+module.exports = { parseCliArgs, parseSendOkArgs, isSendOk, DEFAULT_MODEL };

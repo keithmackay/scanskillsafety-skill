@@ -2,7 +2,11 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("path");
-const { spawnSync } = require("child_process");
+const http = require("http");
+const fs = require("fs");
+const os = require("os");
+const { spawn, spawnSync } = require("child_process");
+const { saveForSending } = require("../src/deep/send");
 const { scanTarget, formatText } = require("../src/scanTarget");
 const { makeTree, fakeFetch } = require("./helpers");
 const { makeFakeClaude, fakeClaudeCalls } = require("./deep/fakeClaude");
@@ -350,4 +354,52 @@ test("no credential in a package source or install config reaches the deep scan'
   const { packages } = JSON.parse(json.stdout).deep;
   const listed = new Set([...packages.offRegistry, ...packages.couldNotRead].map((entry) => entry.file));
   CREDENTIAL_CASES.forEach(([name, file], i) => assert.ok(listed.has(`case${i}/${file}`), `${name}: case${i}/${file} is listed`));
+});
+
+// Runs the CLI without blocking this process, so a server in it can answer the CLI's requests.
+const runAsync = (env, ...args) => new Promise((resolve) => {
+  const child = spawn(process.execPath, [CLI, ...args], { cwd: os.tmpdir(), env: { ...process.env, CLAUDE_BIN: NO_CLAUDE, ...env } });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.on("data", (d) => (stdout += d));
+  child.stderr.on("data", (d) => (stderr += d));
+  child.on("close", (status) => resolve({ status, stdout, stderr }));
+});
+
+test("--send-ok posts the saved payload to FINDSAFESKILLS_URL, scanning nothing, and deletes it", { skip: process.platform === "win32" && "POSIX temporary folders" }, async () => {
+  const tmp = makeTree({});
+  const bytes = '{\n  "findings": []\n}';
+  const { id } = saveForSending(bytes, { dir: path.join(tmp, "scanskillsafety-send") });
+  const received = [];
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => {
+      received.push([req.method, req.url, body]);
+      res.writeHead(202, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ receipt: "123e4567-e89b-42d3-a456-426614174000", message: "received" }));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const site = `http://127.0.0.1:${server.address().port}`;
+    const out = await runAsync({ TMPDIR: tmp, FINDSAFESKILLS_URL: site }, "--send-ok", id);
+    assert.equal(out.status, 0, out.stderr);
+    assert.deepEqual(received, [["POST", "/api/deep-results", bytes]]);
+    assert.match(out.stderr, new RegExp(`Will contact: 127\\.0\\.0\\.1:${server.address().port} \\(receives the findings saved under this id\\)\\.`));
+    assert.match(out.stdout, /Sent: findsafeskills received them \(receipt 123e4567-e89b-42d3-a456-426614174000\)/);
+    assert.deepEqual(fs.readdirSync(path.join(tmp, "scanskillsafety-send")), []);
+  } finally {
+    server.close();
+  }
+});
+
+test("--send-ok with an unknown id exits 3 and says to scan again; with a target it is a usage error", () => {
+  const tmp = makeTree({});
+  const unknown = runWith({ TMPDIR: tmp }, "--send-ok", "d".repeat(64));
+  assert.equal(unknown.status, 3);
+  assert.match(unknown.stderr, /no saved findings with that id; run the scan again/);
+  const json = runWith({ TMPDIR: tmp }, "--json", "--send-ok", "d".repeat(64));
+  assert.deepEqual(JSON.parse(json.stdout), { sent: false, reason: "no saved findings with that id; run the scan again" });
+  assert.equal(runWith({}, "--send-ok", "d".repeat(64), "https://github.com/o/r").status, 3);
 });

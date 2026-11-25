@@ -263,4 +263,19 @@ async function offerToSend(result, { interactive, ask, write, fetchImpl, saveOpt
     : `Not sent: ${sent.reason}`);
 }
 
-module.exports = { postPayload, buildPayload, fitPayload, payloadBytes, sendId, saveForSending, readSaved, deleteSaved, pruneSaved, offerToSend, privacyLink };
+const SAVED_SERVICE = "receives the findings saved under this id";
+const NO_SAVED = "no saved findings with that id; run the scan again";
+
+// --send-ok: the saved bytes, checked against their id, sent as they are; nothing is scanned. 0 when the site received them, 3 otherwise.
+async function sendSaved(id, { fetchImpl, write, saveOptions = {} }) {
+  const saved = readSaved(id, saveOptions);
+  if (!saved.ok) return { code: 3, sent: false, reason: NO_SAVED };
+  const service = `${new URL(siteUrl()).host} (${SAVED_SERVICE})`;
+  write(`Will contact: ${service}.`);
+  const sent = await postPayload(saved.bytes, fetchImpl);
+  if (!sent.ok) return { code: 3, sent: false, reason: sent.reason, service };
+  deleteSaved(id, saveOptions);
+  return { code: 0, sent: true, receipt: sent.receipt, service };
+}
+
+module.exports = { postPayload, buildPayload, fitPayload, payloadBytes, sendId, saveForSending, readSaved, deleteSaved, pruneSaved, offerToSend, sendSaved, privacyLink };
