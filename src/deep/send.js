@@ -217,8 +217,18 @@ function pruneSaved({ dir = sendFolder(), uid = currentUid(), now = Date.now() }
 const RECEIPT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ANSWER_MAX_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 30_000;
+const REFUSAL_MAX_BYTES = 1024;
+const REFUSAL_MAX = 200;
 
 const endpoint = (base = siteUrl()) => `${base}/api/deep-results`;
+
+// What the site said when it refused: its JSON {error}, printable and cut; "" when it said none or too much to be one.
+async function refusalText(response, url) {
+  const answer = await readTextWithin(response, url, REFUSAL_MAX_BYTES);
+  await response.body?.cancel().catch(() => {});
+  const body = answer.ok ? parseJson(answer.text) : null;
+  return isObject(body) && typeof body.error === "string" ? shown(body.error, REFUSAL_MAX) : "";
+}
 
 // Posts the exact bytes to the site; the receipt it answers, or why there is none.
 async function postPayload(bytes, fetchImpl, base = siteUrl()) {
@@ -235,8 +245,8 @@ async function postPayload(bytes, fetchImpl, base = siteUrl()) {
     return { ok: false, reason: `network error (${printable(err.message)}): ${url}` };
   }
   if (!response.ok) {
-    await response.body?.cancel();
-    return { ok: false, reason: `HTTP ${response.status}: ${url}` };
+    const said = await refusalText(response, url);
+    return { ok: false, reason: `HTTP ${response.status}${said ? ` (${said})` : ""}: ${url}` };
   }
   const answer = await readTextWithin(response, url, ANSWER_MAX_BYTES);
   const body = answer.ok ? parseJson(answer.text) : null;

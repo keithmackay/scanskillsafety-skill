@@ -307,7 +307,11 @@ test("the request goes to the site FINDSAFESKILLS_URL names", async () => {
 test("a failed request says why, and an answer with no receipt is not taken for one", async () => {
   const cases = [
     [new Error("getaddrinfo ENOTFOUND findsafeskills.com"), `network error (getaddrinfo ENOTFOUND findsafeskills.com): ${SITE}`],
-    [{ status: 429, body: { error: "Too many requests" } }, `HTTP 429: ${SITE}`],
+    [{ status: 429, body: { error: "Too many requests" } }, `HTTP 429 (Too many requests): ${SITE}`],
+    [{ status: 400, body: { error: "a finding\u001b[2J is not one the site accepts" } }, `HTTP 400 (a finding?[2J is not one the site accepts): ${SITE}`],
+    [{ status: 400, body: { error: "x".repeat(500) } }, `HTTP 400 (${"x".repeat(200)}): ${SITE}`],
+    [{ status: 500, body: { error: "y".repeat(5000) } }, `HTTP 500: ${SITE}`],
+    [{ status: 500, body: { error: 7 } }, `HTTP 500: ${SITE}`],
     [{ status: 404, body: "Not found" }, `HTTP 404: ${SITE}`],
     [{ status: 202, body: { receipt: "not-a-receipt\u001b[2J" } }, `did not answer a receipt: ${SITE}`],
     [{ status: 202, body: "not json" }, `did not answer a receipt: ${SITE}`],
