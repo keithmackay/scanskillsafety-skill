@@ -3,6 +3,9 @@
 "use strict";
 
 const crypto = require("crypto");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const { printable, cut } = require("../printable");
 const { quoteLine } = require("./reading");
 
@@ -92,4 +95,105 @@ function fitPayload(payload) {
   return kept === 0 ? null : { ...payload, findings: payload.findings.slice(0, kept) };
 }
 
-module.exports = { buildPayload, fitPayload, payloadBytes, sendId };
+const SEND_FOLDER = "scanskillsafety-send";
+const SEND_ID = /^[0-9a-f]{64}$/;
+const SAVED_FILE = /^[0-9a-f]{64}\.json$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Opening a link as the saved file fails instead of following it (where the platform has no such flag, the file checks below remain).
+const NO_FOLLOW = fs.constants.O_NOFOLLOW ?? 0;
+
+const sendFolder = () => path.join(os.tmpdir(), SEND_FOLDER);
+const currentUid = () => (typeof process.getuid === "function" ? process.getuid() : null);
+const isOwnFile = (st, uid) => st.isFile() && (uid === null || st.uid === uid);
+
+// Why the folder may not hold saved findings: not a folder (a link counts as none), another user's, or one others can open. POSIX
+// only; where there are no user ids (Windows) the folder is the user's own temporary folder's.
+function folderRefusal(dir, uid) {
+  const st = fs.lstatSync(dir);
+  if (!st.isDirectory()) return `${dir} is not a folder`;
+  if (uid === null) return null;
+  if (st.uid !== uid) return `${dir} belongs to another user`;
+  if ((st.mode & 0o077) !== 0) return `${dir} can be opened by other users`;
+  return null;
+}
+
+// The folder ready to use, made if missing; or why it cannot be.
+function ownFolder(dir, uid) {
+  try {
+    fs.mkdirSync(dir, { mode: 0o700 });
+  } catch (err) {
+    if (err.code !== "EEXIST") return `could not make ${dir} (${err.code})`;
+  }
+  return folderRefusal(dir, uid);
+}
+
+// An existing folder this user alone can open, or null.
+function existingFolder(dir, uid) {
+  try {
+    return folderRefusal(dir, uid) === null ? dir : null;
+  } catch {
+    return null;
+  }
+}
+
+// Writes the bytes to a file of this user's, made readable by this user alone; never through a link, and nothing is cut off before the
+// file is known to be a plain file of this user's.
+function writeOwnFile(file, bytes, uid) {
+  const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | NO_FOLLOW, 0o600);
+  try {
+    if (!isOwnFile(fs.fstatSync(fd), uid)) throw new Error("not a file of this user's");
+    fs.ftruncateSync(fd);
+    fs.writeSync(fd, bytes);
+    if (uid !== null) fs.fchmodSync(fd, 0o600);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function saveForSending(bytes, { dir = sendFolder(), uid = currentUid() } = {}) {
+  const refused = ownFolder(dir, uid);
+  if (refused) return { ok: false, reason: refused };
+  const id = sendId(bytes);
+  try {
+    writeOwnFile(path.join(dir, `${id}.json`), bytes, uid);
+  } catch {
+    return { ok: false, reason: `could not save in ${dir}` };
+  }
+  return { ok: true, id };
+}
+
+// The saved bytes when the file is there, is a plain file of this user's, is less than a day old and still hashes to its id.
+function readSaved(id, { dir = sendFolder(), uid = currentUid(), now = Date.now() } = {}) {
+  if (!SEND_ID.test(id) || !existingFolder(dir, uid)) return { ok: false };
+  let fd;
+  try {
+    fd = fs.openSync(path.join(dir, `${id}.json`), fs.constants.O_RDONLY | NO_FOLLOW);
+    const st = fs.fstatSync(fd);
+    if (!isOwnFile(st, uid) || now - st.mtimeMs > DAY_MS) return { ok: false };
+    const bytes = fs.readFileSync(fd, "utf-8");
+    return sendId(bytes) === id ? { ok: true, bytes } : { ok: false };
+  } catch {
+    return { ok: false };
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+function deleteSaved(id, { dir = sendFolder() } = {}) {
+  if (SEND_ID.test(id)) fs.rmSync(path.join(dir, `${id}.json`), { force: true });
+}
+
+// Every saved payload more than a day old is deleted, on every run.
+function pruneSaved({ dir = sendFolder(), uid = currentUid(), now = Date.now() } = {}) {
+  if (!existingFolder(dir, uid)) return;
+  for (const name of fs.readdirSync(dir).filter((n) => SAVED_FILE.test(n))) {
+    const file = path.join(dir, name);
+    try {
+      if (now - fs.lstatSync(file).mtimeMs > DAY_MS) fs.rmSync(file, { force: true });
+    } catch {
+      // Gone already.
+    }
+  }
+}
+
+module.exports = { buildPayload, fitPayload, payloadBytes, sendId, saveForSending, readSaved, deleteSaved, pruneSaved };

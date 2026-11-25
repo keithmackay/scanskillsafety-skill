@@ -4,7 +4,10 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("crypto");
-const { buildPayload, fitPayload, payloadBytes, sendId } = require("../../src/deep/send");
+const fs = require("fs");
+const path = require("path");
+const { makeTree } = require("../helpers");
+const { buildPayload, fitPayload, payloadBytes, sendId, saveForSending, readSaved, pruneSaved, deleteSaved } = require("../../src/deep/send");
 const { printable, printableStrings } = require("../../src/printable");
 
 const SHA = "c".repeat(40);
@@ -150,4 +153,79 @@ test("buildPayload: Claude findings with paths the site refuses take none of the
   const kept = claude({ path: "tools/ok.py" });
   const { findings } = payloadOf([], [...refused, kept]);
   assert.deepEqual(findings.map((f) => f.file), ["tools/ok.py"]);
+});
+
+const posixOnly = { skip: process.platform === "win32" && "file modes and owners are POSIX" };
+const DAY_MS = 24 * 60 * 60 * 1000;
+const folder = () => path.join(makeTree({}), "scanskillsafety-send");
+const BYTES = payloadBytes(payloadOf([scanner()]));
+
+test("the payload is saved under its id in a folder only this user can open, as a file only this user can read", posixOnly, () => {
+  const dir = folder();
+  const saved = saveForSending(BYTES, { dir });
+  assert.deepEqual(saved, { ok: true, id: sendId(BYTES) });
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  const file = path.join(dir, `${saved.id}.json`);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(file, "utf-8"), BYTES);
+});
+
+test("nothing is saved in a folder another user owns, one others can open, or a link", posixOnly, () => {
+  const dir = folder();
+  fs.mkdirSync(dir, { mode: 0o700 });
+  assert.deepEqual(saveForSending(BYTES, { dir, uid: process.getuid() + 1 }), { ok: false, reason: `${dir} belongs to another user` });
+  fs.chmodSync(dir, 0o755);
+  assert.deepEqual(saveForSending(BYTES, { dir }), { ok: false, reason: `${dir} can be opened by other users` });
+  const link = folder();
+  fs.symlinkSync(dir, link);
+  assert.deepEqual(saveForSending(BYTES, { dir: link }), { ok: false, reason: `${link} is not a folder` });
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test("a saved payload is read back only when its file is there, unaltered and less than a day old", posixOnly, () => {
+  const dir = folder();
+  const { id } = saveForSending(BYTES, { dir });
+  assert.deepEqual(readSaved(id, { dir }), { ok: true, bytes: BYTES });
+  assert.deepEqual(readSaved("d".repeat(64), { dir }), { ok: false });
+  const file = path.join(dir, `${id}.json`);
+  const old = new Date(Date.now() - DAY_MS - 1000);
+  fs.utimesSync(file, old, old);
+  assert.deepEqual(readSaved(id, { dir }), { ok: false });
+  fs.utimesSync(file, new Date(), new Date());
+  fs.writeFileSync(file, BYTES.replace("Opens", "Opena"));
+  assert.deepEqual(readSaved(id, { dir }), { ok: false });
+});
+
+test("an id that is not 64 hex characters reads nothing", () => {
+  for (const id of ["../../etc/passwd", "D".repeat(64), "", "d".repeat(63)]) assert.deepEqual(readSaved(id, { dir: folder() }), { ok: false });
+});
+
+test("a saved file that is a link is neither read nor written through", posixOnly, () => {
+  const dir = folder();
+  const { id } = saveForSending(BYTES, { dir });
+  const file = path.join(dir, `${id}.json`);
+  const target = path.join(path.dirname(dir), "elsewhere.json");
+  fs.writeFileSync(target, BYTES);
+  fs.rmSync(file);
+  fs.symlinkSync(target, file);
+  assert.deepEqual(readSaved(id, { dir }), { ok: false });
+  fs.writeFileSync(target, "kept");
+  assert.equal(saveForSending(BYTES, { dir }).ok, false);
+  assert.equal(fs.readFileSync(target, "utf-8"), "kept");
+});
+
+test("saved payloads older than a day are deleted, and only they", posixOnly, () => {
+  const dir = folder();
+  const fresh = saveForSending(BYTES, { dir }).id;
+  const stale = saveForSending(`${BYTES} `, { dir }).id;
+  const old = new Date(Date.now() - DAY_MS - 1000);
+  fs.utimesSync(path.join(dir, `${stale}.json`), old, old);
+  fs.writeFileSync(path.join(dir, "notes.txt"), "kept");
+  fs.utimesSync(path.join(dir, "notes.txt"), old, old);
+
+  pruneSaved({ dir });
+
+  assert.deepEqual(fs.readdirSync(dir).sort(), [`${fresh}.json`, "notes.txt"]);
+  deleteSaved(fresh, { dir });
+  assert.deepEqual(fs.readdirSync(dir), ["notes.txt"]);
 });
