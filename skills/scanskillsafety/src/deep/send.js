@@ -8,6 +8,7 @@ const os = require("os");
 const path = require("path");
 const { printable, cut } = require("../printable");
 const { quoteLine } = require("./reading");
+const { NO_FOLLOW, NO_BLOCK } = require("./openFlags");
 
 // The kind a sent finding has, by the source the scan gives it.
 const KIND_OF_SOURCE = { scanner: "scanner", osv: "malicious-package", deep: "package-source" };
@@ -99,8 +100,6 @@ const SEND_FOLDER = "scanskillsafety-send";
 const SEND_ID = /^[0-9a-f]{64}$/;
 const SAVED_FILE = /^[0-9a-f]{64}\.json$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
-// Opening a link as the saved file fails instead of following it (where the platform has no such flag, the file checks below remain).
-const NO_FOLLOW = fs.constants.O_NOFOLLOW ?? 0;
 
 const sendFolder = () => path.join(os.tmpdir(), SEND_FOLDER);
 const currentUid = () => (typeof process.getuid === "function" ? process.getuid() : null);
@@ -167,7 +166,7 @@ function readSaved(id, { dir = sendFolder(), uid = currentUid(), now = Date.now(
   if (!SEND_ID.test(id) || !existingFolder(dir, uid)) return { ok: false };
   let fd;
   try {
-    fd = fs.openSync(path.join(dir, `${id}.json`), fs.constants.O_RDONLY | NO_FOLLOW);
+    fd = fs.openSync(path.join(dir, `${id}.json`), fs.constants.O_RDONLY | NO_FOLLOW | NO_BLOCK);
     const st = fs.fstatSync(fd);
     if (!isOwnFile(st, uid) || now - st.mtimeMs > DAY_MS) return { ok: false };
     const bytes = fs.readFileSync(fd, "utf-8");
@@ -179,8 +178,17 @@ function readSaved(id, { dir = sendFolder(), uid = currentUid(), now = Date.now(
   }
 }
 
-function deleteSaved(id, { dir = sendFolder() } = {}) {
-  if (SEND_ID.test(id)) fs.rmSync(path.join(dir, `${id}.json`), { force: true });
+// Deletes the saved file when it is a plain file in this user's folder; whether it did. Never throws, never follows a link.
+function deleteSaved(id, { dir = sendFolder(), uid = currentUid() } = {}) {
+  if (!SEND_ID.test(id) || !existingFolder(dir, uid)) return false;
+  const file = path.join(dir, `${id}.json`);
+  try {
+    if (!fs.lstatSync(file).isFile()) return false;
+    fs.unlinkSync(file);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Every saved payload more than a day old is deleted, on every run.

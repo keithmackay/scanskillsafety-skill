@@ -4,6 +4,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("crypto");
+const { execFileSync, spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const { makeTree } = require("../helpers");
@@ -228,4 +229,44 @@ test("saved payloads older than a day are deleted, and only they", posixOnly, ()
   assert.deepEqual(fs.readdirSync(dir).sort(), [`${fresh}.json`, "notes.txt"]);
   deleteSaved(fresh, { dir });
   assert.deepEqual(fs.readdirSync(dir), ["notes.txt"]);
+});
+
+test("a named pipe at the saved path is refused promptly, never waited on", posixOnly, () => {
+  const dir = folder();
+  fs.mkdirSync(dir, { mode: 0o700 });
+  const id = sendId(BYTES);
+  execFileSync("mkfifo", [path.join(dir, `${id}.json`)]);
+  const script = `console.log(JSON.stringify(require(${JSON.stringify(require.resolve("../../src/deep/send"))}).readSaved(${JSON.stringify(id)}, { dir: ${JSON.stringify(dir)} })))`;
+  const run = spawnSync(process.execPath, ["-e", script], { encoding: "utf-8", timeout: 10000 });
+  assert.equal(run.status, 0, `${run.signal ?? ""} ${run.stderr}`);
+  assert.deepEqual(JSON.parse(run.stdout), { ok: false });
+});
+
+test("deleting a saved file never throws, and never reaches into a folder or a linked folder", posixOnly, () => {
+  const dir = folder();
+  const { id } = saveForSending(BYTES, { dir });
+  const file = path.join(dir, `${id}.json`);
+  fs.rmSync(file);
+  fs.mkdirSync(file);
+  fs.writeFileSync(path.join(file, "inside"), "kept");
+  assert.equal(deleteSaved(id, { dir }), false);
+  assert.deepEqual(fs.readdirSync(file), ["inside"]);
+
+  fs.rmSync(file, { recursive: true });
+  const target = path.join(path.dirname(dir), "target");
+  fs.mkdirSync(target);
+  fs.writeFileSync(path.join(target, "inside"), "kept");
+  fs.symlinkSync(target, file);
+  assert.equal(deleteSaved(id, { dir }), false);
+  assert.deepEqual(fs.readdirSync(target), ["inside"]);
+
+  const linkedDir = folder();
+  fs.symlinkSync(dir, linkedDir);
+  assert.equal(deleteSaved(id, { dir: linkedDir }), false);
+
+  fs.rmSync(file);
+  fs.writeFileSync(file, BYTES);
+  assert.equal(deleteSaved(id, { dir }), true);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(deleteSaved(id, { dir }), false);
 });
