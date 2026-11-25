@@ -144,3 +144,10 @@ test("a finding missing its detail, file or quote is dropped, never sent as the 
 test("fitPayload offers nothing when there are no findings", () => {
   assert.equal(fitPayload(payloadOf([])), null);
 });
+
+test("buildPayload: Claude findings with paths the site refuses take none of the 10 places", () => {
+  const refused = Array.from({ length: 10 }, (_, i) => claude({ path: `hooks/run\\${i}.sh`, severity: "critical" }));
+  const kept = claude({ path: "tools/ok.py" });
+  const { findings } = payloadOf([], [...refused, kept]);
+  assert.deepEqual(findings.map((f) => f.file), ["tools/ok.py"]);
+});

@@ -69,10 +69,10 @@ function buildPayload({ repository, subpath, commit, findings, claudeFindings, t
     .filter(Boolean);
   const fromClaude = claudeFindings
     .filter((f) => isSent(f) && isAccepted(f))
-    .sort(worstFirst)
-    .slice(0, MAX_CLAUDE_FINDINGS)
     .map((f) => sentFinding(parts, "claude", f.path, f.line, f.category, f.severity, null, f.quote))
-    .filter(Boolean);
+    .filter(Boolean)
+    .sort(worstFirst)
+    .slice(0, MAX_CLAUDE_FINDINGS);
   // Array.prototype.sort is stable, so findings of one severity keep the scan's order.
   const sent = [...fromScan, ...fromClaude].sort(worstFirst).slice(0, MAX_FINDINGS);
   return { ...header, findings: sent };
