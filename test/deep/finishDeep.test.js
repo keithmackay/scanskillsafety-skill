@@ -55,3 +55,16 @@ test("a run with nothing offered, or one where nothing fits, prints the report a
     assert.equal(code, 2);
   }
 });
+
+test("an offer that throws never changes the exit code or loses the report: an agent's deep.send says why, a terminal prints it", async () => {
+  const throwing = { get dir() { throw new Error("no folder\u001b[2J"); } };
+  const printed = [];
+  const agentCode = await finishDeepRun(redRun(), { json: true, interactive: false, print: (t) => printed.push(t), write: () => {}, saveOptions: throwing });
+  assert.equal(agentCode, 2);
+  assert.deepEqual(JSON.parse(printed[0]).deep.send, { id: null, reason: "could not offer to send them (no folder?[2J)", payload: null });
+  const written = [];
+  const terminalCode = await finishDeepRun(redRun(), { json: false, interactive: true, ask: async () => { throw new Error("input closed"); }, fetchImpl: fakeFetch({}), print: (t) => printed.push(t), write: (t) => written.push(t) });
+  assert.equal(terminalCode, 2);
+  assert.equal(printed.length, 2);
+  assert.ok(written.includes("Not sent: could not offer to send them (input closed)"));
+});
