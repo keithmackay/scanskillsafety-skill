@@ -70,6 +70,7 @@ test("the text scan and the script scan at this commit: scanned this commit, wit
     status: "listed",
     listings: [{ ...page, text: { commit: COMMIT, relation: "same" }, scripts: { commit: COMMIT, relation: "same" } }],
     more: 0,
+    deepResultsAccepted: false,
   });
   assert.deepEqual(fetchImpl.calls, [LOOKUP]);
 });
@@ -221,5 +222,12 @@ test("the site's address comes from FINDSAFESKILLS_URL, else findsafeskills.com"
   } finally {
     if (saved === undefined) delete process.env.FINDSAFESKILLS_URL;
     else process.env.FINDSAFESKILLS_URL = saved;
+  }
+});
+
+test("the site takes deep-scan results only when its lookup says exactly true", async () => {
+  for (const [said, taken] of [[true, true], ["true", false], [1, false], [undefined, false]]) {
+    const fetchImpl = fakeFetch({ [LOOKUP]: { body: { listings: [listing()], deepResultsAccepted: said } } });
+    assert.equal((await compareWithSite(GITHUB, COMMIT, fetchImpl, BASE)).deepResultsAccepted, taken, String(said));
   }
 });

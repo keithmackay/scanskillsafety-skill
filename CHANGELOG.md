@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-05
+
+### Added
+
+- After a `--deep` run on a GitHub repository findsafeskills lists, with at least one finding, the tool offers to send the findings to findsafeskills. It offers only while findsafeskills takes findings (its lookup says so); until then nothing changes. A repository that is not listed, `--no-site`, `--no-send` and a run with nothing to send make no offer.
+- What is sent: the repository address, the commit, the tool and scanner versions, and for each finding its kind, file, line, category, severity, detail and excerpt. These are the scan's warnings and criticals, OSV's malicious-package records, package sources, and up to 10 of Claude's findings (with the line it quoted, never its reason). At most 200 findings are sent, worst first, and the payload is cut to fit within 256 KB. Never sent: notes, findings in test files nothing launches, known vulnerabilities, what runs at install, local paths, or anything about your machine.
+- In a terminal it prints exactly what would be sent after the report and asks `Send these findings to findsafeskills? [y/N]`. Only `y` or `yes` sends.
+- Run by an agent (no terminal, or `--json`), it saves the payload and puts `deep.send` in the result: `deep.send.payload` and `deep.send.id`, the SHA-256 of the saved text. `scanskillsafety --send-ok <id>` sends exactly that saved text, scans nothing, and exits `0` when findsafeskills received it and `3` when not. The agent must ask the person first. The saved file is `<temp folder>/scanskillsafety-send/<id>.json`, mode 0600 in a folder of mode 0700 that is the user's own. It is deleted once sent, and any older than a day is deleted on every run. If the folder belongs to another user or others can open it, nothing is saved and `deep.send.id` is null with the reason.
+- `--no-send` turns the offer off. `--no-site` turns it off too, since the site is not asked.
+- The offer never changes the exit code. A refused or failed send is reported, with findsafeskills' reason when it gives one, and the scan's own code stands.
+- findsafeskills reproduces each finding itself and a person reviews it before anything is shown, without naming the sender. See https://findsafeskills.com/privacy#deep-scan-results.
+
 ## [1.4.0] - 2026-11-22
 
 ### Added

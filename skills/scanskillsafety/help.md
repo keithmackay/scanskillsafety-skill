@@ -94,6 +94,22 @@ DEEP SCAN
                      id (it pins the commit, the exact files and the model)
   --budget <tokens>  (CLI) stop Claude's reading at this many tokens
   --model <model>    (CLI) the model Claude reads with (default: sonnet)
+  --no-send          (CLI) don't offer to send the findings to findsafeskills
+  --send-ok <id>     (CLI) send the findings saved under this id; a command of
+                     its own: it scans nothing and takes no other option but
+                     --json. Exits 0 when sent, 3 when not
+
+  Sending findings: after a --deep run on a repository findsafeskills lists,
+  while it takes findings, with at least one to send, the tool offers to send
+  them. In a terminal it shows exactly what would be sent and asks
+  "Send these findings to findsafeskills? [y/N]". Run by an agent it saves
+  them and prints a send id; the agent must ask you before running
+  --send-ok <id>. Up to 200 findings, worst first, within 256 KB. Never sent:
+  notes, test-file findings, known vulnerabilities, what runs at install,
+  local paths, anything about your machine. findsafeskills reproduces each
+  finding and a person reviews it before anything is shown, without naming
+  you. The exit code is the scan's alone.
+  https://findsafeskills.com/privacy#deep-scan-results
 
   Limits: 200 MB downloaded, 1 GB or 100,000 files unpacked (past them it
   exits 3, too large to check deeply); files over 5 MB are listed, not
@@ -108,7 +124,7 @@ FLAGS
   -V, --version (CLI) Print "scanskillsafety <version>" and exit
 
 EXIT CODES (CLI)
-  0  green: no known pattern found
+  0  green: no known pattern found; for --send-ok, the findings were sent
   1  yellow: warnings only
   2  red: at least one critical finding
   3  could not scan (bad arguments, bad target, nothing found, network error), not a clean result

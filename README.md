@@ -9,7 +9,7 @@ Check a Claude Code skill, plugin, or MCP server for prompt-injection phrasing, 
 It's the same scanner that produces the safety badge on [findsafeskills](https://findsafeskills.com) listings, packaged to run on your machine with no dependency on that site.
 
 ```
-Version 1.4.0 · MIT license
+Version 1.5.0 · MIT license
 Source:  https://github.com/keithmackay/scanskillsafety-skill
 Author:  Keith MacKay <technofacto@gmail.com>
 Update:  git -C ~/.claude/skills/scanskillsafety pull   (or: gemini extensions update scanskillsafety)
@@ -130,7 +130,7 @@ The skill is auto-discovered from `GEMINI.md` after installation.
 scanskillsafety [--json] <local-path-or-repo-url>
 scanskillsafety [--json] --deep [deep options] <local-folder-or-repo-url>   # see Deep scan
 scanskillsafety --help      # usage, options, examples, exit codes
-scanskillsafety --version   # e.g. "scanskillsafety 1.4.0"
+scanskillsafety --version   # e.g. "scanskillsafety 1.5.0"
 ```
 
 An option it doesn't know is refused with exit code `3` rather than ignored, and so is a deep option given without `--deep`. Inside an agent, `/scanskillsafety --help` shows usage and `/scanskillsafety --version` shows the installed version and whether a newer release exists.
@@ -238,6 +238,39 @@ Before any request leaves your machine, `--deep` names each service it will cont
 | `--claude-ok <plan id>` | Agree to Claude's reading of the plan with this id |
 | `--budget <tokens>` | Stop Claude's reading at this many tokens |
 | `--model <model>` | The model Claude reads with (default: `sonnet`) |
+| `--no-send` | Don't offer to send the findings to findsafeskills (see [Sending findings back](#sending-findings-back)) |
+| `--send-ok <send id>` | Send the findings saved under this id. A command of its own: it scans nothing and takes no other option but `--json` |
+
+### Sending findings back
+
+After a `--deep` run, the tool can offer to send its findings to findsafeskills, so they can be checked and, if confirmed, counted toward the listing's rating. It sends nothing unless you say yes.
+
+**When it is offered.** All of these must hold: the target is a repository URL; findsafeskills lists that repository (the same lookup `--no-site` turns off); findsafeskills says it takes findings; there is at least one finding to send; and `--no-send` is not given. A clean result is not offered. Until findsafeskills takes findings, nothing is offered.
+
+**What is sent.** One JSON document:
+
+- `repository` (the repository's address), `commit`, `toolVersion` and `scannerVersion`.
+- `findings`, each with `kind` (`scanner`, `malicious-package`, `package-source` or `claude`), `file` (relative to the repository, with a subfolder target's folder in front), `line` (or null), `category`, `severity` (`critical` or `warning`), `detail` (null for a `claude` finding, whose reason is never sent) and `excerpt` (a `claude` finding's is the line it quoted).
+
+These are the scan's warnings and criticals, OSV's malicious-package records, packages from outside the registry, and up to 10 of Claude's findings. At most 200 findings are sent, worst first, and findings are dropped from the end until the document is within 256 KB. If not even one fits, nothing is offered: for an agent `deep.send.id` is null and `deep.send.reason` says why.
+
+**What is never sent.** Notes, findings in test files nothing launches, known vulnerabilities, what runs at install and start-up, local paths, and anything about your machine or you.
+
+**In a terminal** it prints the report, then exactly what would be sent, and asks `Send these findings to findsafeskills? [y/N]`. Only `y` or `yes` sends. It names findsafeskills.com before the request and prints the receipt it gets back. Nothing is saved.
+
+**Run by an agent** (no terminal, or `--json`) it saves the document instead and adds `deep.send` to the result: `payload` (the findings, exactly as they would be sent) and `id`. The agent must show you the findings and ask. Only if you say yes does it run:
+
+```text
+scanskillsafety --send-ok <send id>
+```
+
+That sends the saved text byte for byte, scans nothing, and exits `0` when findsafeskills received it and `3` when it did not (an id with no saved findings, a saved file more than a day old or changed since, or a failed request).
+
+**The saved file** is `<temp folder>/scanskillsafety-send/<id>.json`: the id is the SHA-256 of the file's text, the file has mode 0600 and the folder mode 0700. It is deleted once findsafeskills has received it, and any more than a day old is deleted on every run, whatever the command. A failed send keeps it for a retry within the day. The tool refuses a `scanskillsafety-send` folder that another user owns or that group or other users can open (a shared temp folder, say). Then nothing is saved, so nothing can be sent from that run: `deep.send.id` is null and `deep.send.reason` says why. Fix the folder or remove it and run the scan again.
+
+**What findsafeskills does with it.** It reproduces each finding itself, with the released tool and its own reading, and a person reviews it before anything is shown, without naming you. A finding it cannot reproduce is not shown. What it keeps is described at <https://findsafeskills.com/privacy#deep-scan-results>.
+
+**The exit code is the scan's alone.** Declining, a failed request or an unsaved payload never changes it.
 
 ### Where packages come from
 
@@ -441,7 +474,13 @@ Each request times out after 10 seconds. Nothing is sent to findsafeskills or an
 | `api.osv.dev` | the names, ecosystems and versions of the packages it uses | `--no-osv` |
 | Anthropic, through your own `claude` CLI | the text of the files Claude reads, only after you agree to the plan | `--no-claude` |
 
-Nothing goes to Anthropic before you agree to the plan, and Anthropic is not named at all when no `claude` CLI is found. findsafeskills records nothing about the lookup beyond what the site already logs. Nothing is sent back to findsafeskills about the result.
+Nothing goes to Anthropic before you agree to the plan, and Anthropic is not named at all when no `claude` CLI is found. findsafeskills records nothing about the lookup beyond what the site already logs. Findings go back to findsafeskills only when you agree (see [Sending findings back](#sending-findings-back)), and only while it takes them:
+
+| Service | Receives | Turn off |
+|---|---|---|
+| findsafeskills.com, a `POST` to `/api/deep-results` | the findings listed in [Sending findings back](#sending-findings-back): after you answer `y` in a terminal, or when `--send-ok <send id>` is run | `--no-send` (and `--no-site`, which stops the offer too) |
+
+Nothing else about the result is sent.
 
 ## Compatibility
 

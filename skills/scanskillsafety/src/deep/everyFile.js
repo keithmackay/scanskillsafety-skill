@@ -4,12 +4,13 @@
 
 const fs = require("fs");
 const path = require("path");
+const { NO_FOLLOW, NO_BLOCK } = require("./openFlags");
 
 const MAX_TEXT_BYTES = 5 * 1024 * 1024;
 const BINARY_PROBE_BYTES = 8 * 1024;
 // A link swapped in for a file after its folder was listed fails to open rather than being followed, and a FIFO or device swapped
 // in opens without waiting, so the opened file's type can be checked (where the system can say so).
-const OPEN_WITHOUT_FOLLOWING = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
+const OPEN_WITHOUT_FOLLOWING = fs.constants.O_RDONLY | NO_FOLLOW | NO_BLOCK;
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
