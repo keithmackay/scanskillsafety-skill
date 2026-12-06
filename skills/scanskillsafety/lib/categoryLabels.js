@@ -18,4 +18,5 @@ exports.SAFETY_CATEGORY_LABEL = {
     "github-tos-block": "Blocked by GitHub",
     "malicious-package": "Published package reported as malicious",
     "known-vulnerability": "Known vulnerability in the published package",
+    "package-source": "Package from outside the official registry",
 };
